@@ -10,7 +10,6 @@ ENV DEBIAN_FRONTEND="noninteractive"
 
 RUN apt-get -y update && apt-get -y install \
   build-essential       \
-  cmake                 \
   git                   \
   icu-devtools          \
   libc++-18-dev         \
@@ -39,6 +38,7 @@ RUN apt-get -y update && apt-get -y install \
 COPY swift-ci/dependencies/requirements.txt /dependencies/
 RUN pip3 install -r /dependencies/requirements.txt --break-system-packages
 
+ARG CMAKE_VERSION=3.31.8
 ARG SCCACHE_VERSION=v0.17.0
 ARG SWIFT_PLATFORM=ubuntu24.04
 ARG SWIFT_VERSION=6.2.4
@@ -72,6 +72,17 @@ RUN set -e; \
     # - Grab curl here so we cache better up above
     && export DEBIAN_FRONTEND=noninteractive \
     && apt-get -q update && apt-get -q install -y curl && rm -rf /var/lib/apt/lists/* \
+    # - Download and install CMake from Kitware; Ubuntu 24.04 ships 3.28, but LLVM requires >= 3.31.
+    #   Symlink into /usr/bin as well for scripts that invoke /usr/bin/cmake directly.
+    && CMAKE_DIR="cmake-${CMAKE_VERSION}-linux-$(uname -m)" \
+    && CMAKE_URL="https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}" \
+    && curl -fsSL "${CMAKE_URL}/${CMAKE_DIR}.tar.gz" -o "${CMAKE_DIR}.tar.gz" \
+    && curl -fsSL "${CMAKE_URL}/cmake-${CMAKE_VERSION}-SHA-256.txt" -o cmake-SHA-256.txt \
+    && grep " ${CMAKE_DIR}.tar.gz\$" cmake-SHA-256.txt | sha256sum -c - \
+    && tar -xzf "${CMAKE_DIR}.tar.gz" --strip-components=1 -C /usr/local \
+    && for tool in cmake ctest cpack ccmake; do ln -sf "/usr/local/bin/${tool}" "/usr/bin/${tool}"; done \
+    && rm -f "${CMAKE_DIR}.tar.gz" cmake-SHA-256.txt \
+    && cmake --version \
     # - Download and install sccache
     && SCCACHE_ARCH="$(uname -m)" \
     && curl -fsSL "https://github.com/mozilla/sccache/releases/download/${SCCACHE_VERSION}/sccache-${SCCACHE_VERSION}-${SCCACHE_ARCH}-unknown-linux-musl.tar.gz" -o sccache.tar.gz \
