@@ -45,7 +45,7 @@ RUN set -e; \
        ${DOWNLOAD_DIR}-${SWIFT_PLATFORM}${OS_ARCH_SUFFIX}/usr/libexec/swift/linux \
     && chmod -R o+r /usr/lib/swift /usr/libexec/swift \
     && rm -rf "$GNUPGHOME" latest_toolchain.tar.gz.sig latest_toolchain.tar.gz \
-    && dnf autoremove -y tar gzip
+    && dnf autoremove -y tar
 
 RUN echo "[ -n \"\${TERM:-}\" -a -r /etc/motd ] && cat /etc/motd" >> /etc/bashrc; \
     ( \
