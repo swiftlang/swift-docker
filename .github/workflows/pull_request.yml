@@ -2,6 +2,7 @@ name: Build Docker images
 
 permissions:
   contents: read
+  pull-requests: read
 
 on: [pull_request]
 
@@ -10,34 +11,61 @@ env:
   ghprbGhRepository: ${{ github.repository_owner }}/${{ github.event.repository.name }}
 
 jobs:
+   # Find the Dockerfiles changed in the pull request, so that each one can be
+   # built in its own job and reported as its own check.
+   discover:
+     name: Find changed Dockerfiles
+     runs-on: ubuntu-latest
+     outputs:
+       linux: ${{ steps.matrix.outputs.linux }}
+       windows: ${{ steps.matrix.outputs.windows }}
+     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Compute build matrix
+        id: matrix
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          matrix=$(./ci_test.py --matrix)
+          echo "$matrix" | jq .
+          echo "linux=$(echo "$matrix" | jq -c .linux)" >> "$GITHUB_OUTPUT"
+          echo "windows=$(echo "$matrix" | jq -c .windows)" >> "$GITHUB_OUTPUT"
+
    build:
-     name: Build Docker images
+     name: Build ${{ matrix.dockerfile }}
+     needs: discover
+     if: needs.discover.outputs.linux != '[]'
+     strategy:
+       fail-fast: false
+       matrix:
+         include: ${{ fromJSON(needs.discover.outputs.linux) }}
      runs-on: ubuntu-latest
      steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-      - name: Build Docker images
-        run: ./ci_test.py
+      - name: Build Docker image
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: ./ci_test.py "$DOCKERFILE"
       - name: Archive production artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: docker-logs
+          name: docker-logs-${{ matrix.artifact }}
           path: |
             *.log
 
    build-windows:
-     name: Build Windows Docker images (${{ matrix.windows-version }})
+     name: Build ${{ matrix.dockerfile }}
+     needs: discover
+     if: needs.discover.outputs.windows != '[]'
      # Windows containers using process isolation must match the host OS
      # version, so each Windows version is built on a matching runner.
      strategy:
        fail-fast: false
        matrix:
-         include:
-           - runner: windows-2022
-             windows-version: LTSC2022
-           - runner: windows-2025
-             windows-version: LTSC2025
+         include: ${{ fromJSON(needs.discover.outputs.windows) }}
      runs-on: ${{ matrix.runner }}
      steps:
       - name: Checkout repository
@@ -57,13 +85,15 @@ jobs:
           docker version
           docker info --format 'Docker root: {{.DockerRootDir}}'
           Get-PSDrive C, D | Format-Table Name, @{n='Free (GB)'; e={[math]::Round($_.Free / 1GB, 1)}}
-      - name: Build Docker images
-        run: python ci_test.py --windows ${{ matrix.windows-version }}
+      - name: Build Docker image
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: python ci_test.py "$env:DOCKERFILE"
       - name: Archive production artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: docker-logs-windows-${{ matrix.windows-version }}
+          name: docker-logs-${{ matrix.artifact }}
           path: |
             *.log
           if-no-files-found: ignore

@@ -54,17 +54,47 @@ def is_windows_dockerfile(filename, windows_version):
     return windows_version.lower() in components
 
 
-def get_dockerfiles(windows_version=None):
-    dockerfiles = []
-    GITHUB_API_URL = "https://api.github.com"
-    response = urllib.request.urlopen("{}/repos/{}/pulls/{}/files".format(GITHUB_API_URL,
-                                                                   os.environ['ghprbGhRepository'],
-                                                                   os.environ['ghprbPullId']))
-    data = json.load(response)
+# Windows containers using process isolation must match the host OS version,
+# so each Windows version is built on a runner with a matching OS.
+WINDOWS_RUNNERS = {
+    "LTSC2022": "windows-2022",
+    "LTSC2025": "windows-2025",
+}
 
-    for file_info in data:
+
+def get_changed_files():
+    """Return the files changed in the pull request, using the GitHub API."""
+    GITHUB_API_URL = "https://api.github.com"
+    url = "{}/repos/{}/pulls/{}/files".format(GITHUB_API_URL,
+                                              os.environ['ghprbGhRepository'],
+                                              os.environ['ghprbPullId'])
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = "Bearer {}".format(token)
+
+    files = []
+    page = 1
+    while True:
+        request = urllib.request.Request("{}?per_page=100&page={}".format(url, page),
+                                         headers=headers)
+        with urllib.request.urlopen(request) as response:
+            data = json.load(response)
+        files.extend(data)
+        for file_info in data:
+            print(file_info['filename'], file=sys.stderr)
+        if len(data) < 100:
+            return files
+        page += 1
+
+
+def get_dockerfiles(windows_version=None, changed_files=None):
+    dockerfiles = []
+    if changed_files is None:
+        changed_files = get_changed_files()
+
+    for file_info in changed_files:
         filename = file_info['filename']
-        print(filename)
         if file_info['status'] == 'removed':
             continue
         if "Dockerfile" not in filename:
@@ -77,6 +107,32 @@ def get_dockerfiles(windows_version=None):
     return dockerfiles
 
 
+def artifact_name(dockerfile):
+    """Name for the uploaded build log; artifact names may not contain '/'."""
+    return dockerfile.replace("/", "_")
+
+
+def get_matrix():
+    """Build the GitHub Actions job matrices for the changed Dockerfiles.
+
+    Each Dockerfile gets its own job, so that every image shows up as its
+    own check on the pull request.
+    """
+    changed_files = get_changed_files()
+    linux = [{"dockerfile": dockerfile, "artifact": artifact_name(dockerfile)}
+             for dockerfile in get_dockerfiles(changed_files=changed_files)]
+    windows = []
+    for windows_version, runner in WINDOWS_RUNNERS.items():
+        for dockerfile in get_dockerfiles(windows_version, changed_files):
+            windows.append({
+                "dockerfile": dockerfile,
+                "artifact": artifact_name(dockerfile),
+                "windows-version": windows_version,
+                "runner": runner,
+            })
+    return {"linux": linux, "windows": windows}
+
+
 def print_results(results):
     sorted(results.items(), key=lambda x: x[1])
     print("=======================")
@@ -87,18 +143,28 @@ def print_results(results):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Build the Dockerfiles changed in a pull request.")
+    parser.add_argument("dockerfiles", nargs="*", metavar="DOCKERFILE",
+                        help="Dockerfiles to build; by default, the Dockerfiles changed "
+                             "in the pull request are built")
     parser.add_argument("--windows", metavar="VERSION",
                         help="build the Windows Dockerfiles for the given Windows version "
                              "(e.g. LTSC2022) instead of the Linux Dockerfiles")
+    parser.add_argument("--matrix", action="store_true",
+                        help="print the GitHub Actions job matrices (as JSON) for the "
+                             "Dockerfiles changed in the pull request, instead of building")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    if args.matrix:
+        print(json.dumps(get_matrix()))
+        return 0
+
     print("--- Running Docker Tests ---")
     results = {}
     suite_status = True
-    dockerfiles = get_dockerfiles(args.windows)
+    dockerfiles = args.dockerfiles or get_dockerfiles(args.windows)
     root_dir = os.path.dirname(os.path.realpath(__file__))
     for dockerfile in dockerfiles:
         # Make sure everything is relative
