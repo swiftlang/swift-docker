@@ -126,10 +126,10 @@ RUN Write-Host -NoNewLine ('Downloading {0} ... ' -f ${env:VSB});               
     Remove-Item -ErrorAction SilentlyContinue -Force -Recurse ${env:TEMP}\*
 
 # Install Swift toolchain.
-ARG SWIFT_AMD64=https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe
-ARG SWIFT_AMD64_SHA256=A4F1369833F77DE28DBAC998C8DEBE1C1D6044410DC6380238AE61A0D7CE5F77
-ARG SWIFT_ARM64=https://download.swift.org/swift-6.4.3-release/windows10-arm64/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10-arm64.exe
-ARG SWIFT_ARM64_SHA256=EF45204347252878D867549171AD54CB95F26996DBCD3B881A95809B55B914E3
+ARG SWIFT_AMD64=https://download.swift.org/swift-6.4.4-release/windows10/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-windows10.exe
+ARG SWIFT_AMD64_SHA256=EAD2FD8269437D2FBB993F076F05D04824A93B685F0D290D0CEDF4C35A51A525
+ARG SWIFT_ARM64=https://download.swift.org/swift-6.4.4-release/windows10-arm64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-windows10-arm64.exe
+ARG SWIFT_ARM64_SHA256=C7865122918FB87849F0D941945552AEF6EDE12290D45C7D3DFE5256011C52C6
 RUN switch (${env:PROCESSOR_ARCHITECTURE}) {                                    \
       'ARM64' {                                                                 \
         $env:SWIFT = ${env:SWIFT_ARM64};                                        \
