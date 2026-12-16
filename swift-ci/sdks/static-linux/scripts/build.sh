@@ -858,7 +858,7 @@ EOF
 
     SWIFT_SOURCE_ROOT="${source_dir}/swift-project" \
     SWIFT_BUILD_ROOT="${build_dir}/swift" \
-    run ${source_dir}/swift-project/swift/utils/build-script -r -A \
+    run ${source_dir}/swift-project/swift/utils/build-script -R -A \
         --reconfigure \
         --compiler-vendor=apple \
         --bootstrapping hosttools \
